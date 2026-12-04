@@ -14,7 +14,7 @@ nothing you aren't. And lineage travels with the record — parents,
 retractions, invalidated outputs — so new work builds on results whose
 provenance and current standing are explicit.
 
-This repo is a marketplace for Claude Code and Codex (`methodic`) containing two plugins: **`chronicle`** — the mechanics layer, one skill per platform verb (upload a dataset, write a report, cite a DOI, run a variation) plus the bundled MCP server — and **`research`** — the workflow layer, multi-step research practices (synthesis, results evaluation, literature review, paper authoring) that compose those mechanics, with you as the approval gate. Install both; the research skills invoke the chronicle ones by name.
+This repo ships plugins and skills for Claude Code, Codex, Antigravity, and Hermes Agent — organized as two plugins: **`chronicle`** — the mechanics layer, one skill per platform verb (upload a dataset, write a report, cite a DOI, run a variation) plus the bundled MCP server — and **`research`** — the workflow layer, multi-step research practices (synthesis, results evaluation, literature review, paper authoring) that compose those mechanics, with you as the approval gate. Install both; the research skills invoke the chronicle ones by name.
 
 ## Getting started
 
@@ -42,6 +42,11 @@ This repo is a marketplace for Claude Code and Codex (`methodic`) containing two
 > codex plugin marketplace add methodic-research/skills
 > codex plugin add chronicle@methodic
 > codex plugin add research@methodic
+> ```
+> ```bash
+> # Antigravity CLI (agy) equivalent:
+> agy plugin install https://github.com/methodic-research/skills/tree/main/plugins/chronicle
+> agy plugin install https://github.com/methodic-research/skills/tree/main/plugins/research
 > ```
 >
 > That's the whole default path — once the plugin is installed you can start
@@ -174,6 +179,24 @@ skills directories (`skills/` and `research-plugin/skills/`), and the chronicle
 package starts the same local stdio MCP launcher via `sh ./mcp/launch.sh` (the
 research plugin ships no MCP server of its own — it uses the chronicle one).
 
+Inside Antigravity CLI (`agy`):
+
+```bash
+agy plugin install https://github.com/methodic-research/skills/tree/main/plugins/chronicle
+agy plugin install https://github.com/methodic-research/skills/tree/main/plugins/research
+```
+
+For local development from a checkout, install from the local plugin folders:
+
+```bash
+agy plugin install ./plugins/chronicle
+agy plugin install ./plugins/research
+```
+
+Or load both plugins live from a checkout without copying by registering `<checkout>/plugins` in `~/.gemini/config/plugins.json` (`{"entries": [{"path": "/path/to/skills/plugins"}]}`) so `git pull` updates them in place.
+
+Antigravity shares the existing skills and MCP launcher unmodified via native `.antigravity-plugin/plugin.json` manifests (at both `plugins/{chronicle,research}` and the canonical root / `research-plugin` roots, so installing the bare repo URL `https://github.com/methodic-research/skills` also works natively) and `mcp_config.json` (`sh "${PLUGIN_ROOT}/mcp/launch.sh"`). Verify with `agy plugin list`.
+
 Inside [Hermes Agent](https://github.com/NousResearch/hermes-agent), install
 straight from `methodiclabs.ai` — no clone, no marketplace:
 
@@ -187,7 +210,7 @@ and which to pick.
 
 ### 3. The MCP tools (bundled — zero config)
 
-Chronicle hosts an **MCP server** (`/v1/mcp/messages`, served by `chronicle-server`) exposing native `chronicle.*` tools — internal search, experiment create/read/commit, move/delete/retract lifecycle, report-write, image + generic asset (dataset) upload + ACL management + orphan hard-delete, research prompts, session search. **The plugin bundles a launcher that wires these up for you** (`.mcp.json` → `mcp/launch.sh`): on install it registers a local stdio MCP server that reads the **same `~/.methodic/credentials.yaml`** and proxies to your Chronicle server — no manual config, no key pasted into a file. It also intercepts `upload_asset`/`upload_image` calls that pass a local `path`, doing presign → PUT → finalize over HTTP so the bytes never pass through the model. (Runtime: the launcher probes for `node` ≥18, then `bun`, then `python3` ≥3.8, and runs a dependency-free stdlib implementation under whichever it finds. Claude Code does **not** bundle Node — only Claude Desktop does — so the Python fallback means a Python-only ML workstation works with nothing extra installed; on Windows without a POSIX `sh`, use the Desktop bundle or the remote HTTP config below. First tool use prompts for approval.) Calling these tools directly is leaner on tokens than the SDK — a structured tool call vs. reading + regenerating SDK code — so MCP-direct is the default for read/CRUD skills.
+Chronicle hosts an **MCP server** (`/v1/mcp/messages`, served by `chronicle-server`) exposing native `chronicle.*` tools — internal search, experiment create/read/commit, move/delete/retract lifecycle, report-write, image + generic asset (dataset) upload + ACL management + orphan hard-delete, research prompts, session search. **The plugin bundles a launcher that wires these up for you** (`.mcp.json` / `mcp_config.json` → `mcp/launch.sh`): on install it registers a local stdio MCP server that reads the **same `~/.methodic/credentials.yaml`** and proxies to your Chronicle server — no manual config, no key pasted into a file. It also intercepts `upload_asset`/`upload_image` calls that pass a local `path`, doing presign → PUT → finalize over HTTP so the bytes never pass through the model. (Runtime: the launcher probes for `node` ≥18, then `bun`, then `python3` ≥3.8, and runs a dependency-free stdlib implementation under whichever it finds. Claude Code does **not** bundle Node — only Claude Desktop does — so the Python fallback means a Python-only ML workstation works with nothing extra installed; on Windows without a POSIX `sh`, use the Desktop bundle or the remote HTTP config below. First tool use prompts for approval.) Calling these tools directly is leaner on tokens than the SDK — a structured tool call vs. reading + regenerating SDK code — so MCP-direct is the default for read/CRUD skills.
 
 **Without the plugin** (direct-API users), point Claude Code at the remote server yourself with a project-scoped `.mcp.json` at your repo root:
 
@@ -375,9 +398,9 @@ Skills reach Chronicle two ways — the **bundled MCP server** (`chronicle.*` to
 
 How releases reach users:
 
-1. **The repo is public.** `/plugin marketplace add methodic-research/skills` and `codex plugin marketplace add methodic-research/skills` resolve with the user's git credentials, so anyone can add the marketplace and install — no extra access setup.
-2. **Manifests stay correct.** Claude uses `.claude-plugin/marketplace.json` plus each plugin's manifest (`.claude-plugin/plugin.json` for `chronicle` at the repo root, `research-plugin/.claude-plugin/plugin.json` for `research`); Codex uses `.agents/plugins/marketplace.json` and `plugins/{chronicle,research}/.codex-plugin/plugin.json`. Both expose the same skills; the `mcp/server.js` launcher ships with `chronicle` only (the research plugin has no MCP server of its own).
-3. **Versioning drives updates.** Each plugin.json's `version` is its release knob: bump it to publish a new version of that plugin (users get it via `/plugin marketplace update`). Omit `version` instead to treat every push as a new version during active development.
+1. **The repo is public.** `/plugin marketplace add methodic-research/skills`, `codex plugin marketplace add methodic-research/skills`, and `agy plugin install https://github.com/methodic-research/skills/tree/main/plugins/{chronicle,research}` resolve with the user's git credentials, so anyone can install — no extra access setup.
+2. **Manifests stay correct.** Claude uses `.claude-plugin/marketplace.json` plus each plugin's manifest (`.claude-plugin/plugin.json` for `chronicle` at the repo root, `research-plugin/.claude-plugin/plugin.json` for `research`); Codex uses `.agents/plugins/marketplace.json` and `plugins/{chronicle,research}/.codex-plugin/plugin.json`; Antigravity uses `.antigravity-plugin/plugin.json` + `mcp_config.json` (mirrored across `plugins/{chronicle,research}` and the canonical roots, checked by `e2e/lint_skills.py`). All expose the same skills; the `mcp/server.js` launcher ships with `chronicle` only (the research plugin has no MCP server of its own).
+3. **Versioning drives updates.** Each plugin.json's `version` is its release knob: bump it across Claude, Codex, and Antigravity manifests together (`e2e/lint_skills.py` checks version parity) to publish a new version of that plugin. Omit `version` instead to treat every push as a new version during active development.
 4. Users then run the two commands in [step 2](#2-install-the-plugins-the-skills).
 
 ## Local development
@@ -389,6 +412,15 @@ claude --plugin-dir ./skills
 ```
 
 `/reload-plugins` picks up edits to `SKILL.md` files mid-session.
+
+For Antigravity CLI, validate the plugin directories and install from your checkout (or point `~/.gemini/config/plugins.json` at `<checkout>/plugins` for live edits):
+
+```bash
+agy plugin validate ./plugins/chronicle
+agy plugin validate ./plugins/research
+agy plugin install ./plugins/chronicle
+agy plugin install ./plugins/research
+```
 
 For SDK changes alongside skill changes, install the SDK from your local
 checkout instead of PyPI (`pip install -e <path-to-sdk>`); the skills only

@@ -1,19 +1,24 @@
 # Working in this repo
 
-Skills here are consumed by four harnesses (Claude Code, Codex, Claude Desktop,
-Hermes Agent) from **five** places. Most of the rules below exist because a
-change that updates only one of them ships a skill that is silently stale — or
-missing — for somebody.
+Skills here are consumed by five harnesses (Claude Code, Codex, Antigravity,
+Claude Desktop, Hermes Agent) from **five** places. Antigravity shares the
+existing skill and MCP trees via `.antigravity-plugin/plugin.json` and
+`mcp_config.json` (no third copy of skills). Most of the rules below exist
+because a change that updates only one of them ships a skill that is silently
+stale — or missing — for somebody.
 
 ## Adding, renaming, or removing a skill
 
 Do all of these in the same change:
 
 1. **Update both copies.** Every skill exists twice: `skills/` +
-   `research-plugin/skills/` (Claude Code) and the `plugins/` mirrors (Codex).
-   The `mcp/` server is duplicated into `plugins/chronicle/mcp/` the same way.
+   `research-plugin/skills/` (Claude Code / Antigravity) and the `plugins/`
+   mirrors (Codex / Antigravity). The `mcp/` server and Antigravity manifests
+   (`.antigravity-plugin/plugin.json`, `mcp_config.json`) are duplicated into
+   `plugins/chronicle/` and `plugins/research/` the same way.
    Nothing generates one side from the other.
-   → `python3 e2e/check_plugin_sync.py` (CI job `sync`) fails on drift.
+   → `python3 e2e/lint_skills.py` and `python3 e2e/check_plugin_sync.py` (CI
+   jobs `lint` and `sync`) fail on drift or version mismatch across harnesses.
 
 2. **Regenerate the Hermes publishing artifacts.** They are derived from the
    skills themselves, so a new or renamed skill that isn't republished is a

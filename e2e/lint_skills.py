@@ -6,11 +6,15 @@ Runs on every push. Three checks, no LLM and no network:
 1. Every SKILL.md (chronicle plugin: `skills/*/SKILL.md`; research plugin:
    `research-plugin/skills/*/SKILL.md`) has YAML frontmatter with `name` +
    `description`.
-2. The Codex package mirrors are in sync: `plugins/chronicle` mirrors the root
-   `skills/` + `mcp/` (the chronicle plugin lives at the repo root), and
-   `plugins/research` mirrors `research-plugin/skills/` (the research plugin
-   ships no MCP server of its own — it relies on the chronicle plugin's).
-3. No **stale API surface** in any SKILL.md — the retired scope/auth
+2. The plugin mirrors are in sync: `plugins/chronicle` mirrors the root
+   `skills/`, `mcp/`, `.antigravity-plugin/plugin.json`, and `mcp_config.json`
+   (the chronicle plugin lives at the repo root), and `plugins/research`
+   mirrors `research-plugin/skills/` and
+   `research-plugin/.antigravity-plugin/plugin.json` (the research plugin ships
+   no MCP server of its own — it relies on the chronicle plugin's).
+3. Antigravity manifests and `mcp_config.json` are valid, match the Claude Code
+   and Codex plugin versions, and do not pass literal `${HOME}` in MCP `env`.
+4. No **stale API surface** in any SKILL.md — the retired scope/auth
    mechanisms must not creep back into what an agent executes (see
    `runes/chronicle/designs/auth.md` "API key authorization" + ui-scope.md).
    Forbidden: the ambient active-scope override (`active_org`,
@@ -23,6 +27,7 @@ Exit non-zero on any violation, printing each with its file:line.
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import sys
@@ -172,6 +177,117 @@ def _check_codex_mirror(errors: list[str]) -> None:
     )
 
 
+def _load_json(path: pathlib.Path, errors: list[str]) -> dict | None:
+    if not path.is_file():
+        errors.append(f"missing manifest: {path.relative_to(ROOT)}")
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        errors.append(f"{path.relative_to(ROOT)}: invalid JSON ({exc})")
+        return None
+    if not isinstance(data, dict):
+        errors.append(f"{path.relative_to(ROOT)}: expected top-level JSON object")
+        return None
+    return data
+
+
+def _check_antigravity_manifests(errors: list[str]) -> None:
+    """Validate Antigravity manifests, MCP configs, and cross-harness parity.
+
+    Antigravity shares the existing skills/ and mcp/ trees via
+    `.antigravity-plugin/plugin.json` and `mcp_config.json` at both the
+    canonical roots (`.` and `research-plugin/`) and the self-contained
+    `plugins/{chronicle,research}` mirrors.
+    """
+    mirror_pairs = (
+        (
+            ROOT / ".antigravity-plugin" / "plugin.json",
+            CODEX_PLUGIN_DIR / ".antigravity-plugin" / "plugin.json",
+        ),
+        (
+            ROOT / "mcp_config.json",
+            CODEX_PLUGIN_DIR / "mcp_config.json",
+        ),
+        (
+            ROOT / "research-plugin" / ".antigravity-plugin" / "plugin.json",
+            CODEX_RESEARCH_PLUGIN_DIR / ".antigravity-plugin" / "plugin.json",
+        ),
+    )
+
+    for canonical, mirrored in mirror_pairs:
+        c_data = _load_json(canonical, errors)
+        m_data = _load_json(mirrored, errors)
+        if c_data is not None and m_data is not None:
+            if canonical.read_bytes() != mirrored.read_bytes():
+                errors.append(
+                    "antigravity mirror drift: "
+                    f"{canonical.relative_to(ROOT)} != {mirrored.relative_to(ROOT)}"
+                )
+
+    # Version parity across Claude Code, Codex, and Antigravity manifests.
+    version_groups = (
+        (
+            "chronicle",
+            (
+                ROOT / ".claude-plugin" / "plugin.json",
+                CODEX_PLUGIN_DIR / "plugin.json",
+                CODEX_PLUGIN_DIR / ".codex-plugin" / "plugin.json",
+                ROOT / ".antigravity-plugin" / "plugin.json",
+                CODEX_PLUGIN_DIR / ".antigravity-plugin" / "plugin.json",
+            ),
+        ),
+        (
+            "research",
+            (
+                ROOT / "research-plugin" / ".claude-plugin" / "plugin.json",
+                CODEX_RESEARCH_PLUGIN_DIR / "plugin.json",
+                CODEX_RESEARCH_PLUGIN_DIR / ".codex-plugin" / "plugin.json",
+                ROOT / "research-plugin" / ".antigravity-plugin" / "plugin.json",
+                CODEX_RESEARCH_PLUGIN_DIR / ".antigravity-plugin" / "plugin.json",
+            ),
+        ),
+    )
+    for plugin_name, paths in version_groups:
+        versions: dict[str, list[str]] = {}
+        for path in paths:
+            data = _load_json(path, errors)
+            if data is None:
+                continue
+            ver = data.get("version")
+            if not isinstance(ver, str) or not ver.strip():
+                errors.append(f"{path.relative_to(ROOT)}: missing 'version'")
+                continue
+            versions.setdefault(ver, []).append(str(path.relative_to(ROOT)))
+        if len(versions) > 1:
+            detail = ", ".join(f"{v} ({', '.join(ps)})" for v, ps in sorted(versions.items()))
+            errors.append(f"{plugin_name} plugin version mismatch across harnesses: {detail}")
+
+    # Validate Antigravity mcp_config.json specifics.
+    for mcp_cfg_path in (ROOT / "mcp_config.json", CODEX_PLUGIN_DIR / "mcp_config.json"):
+        data = _load_json(mcp_cfg_path, errors)
+        if data is None:
+            continue
+        servers = data.get("mcpServers")
+        if not isinstance(servers, dict) or not isinstance(servers.get("chronicle"), dict):
+            errors.append(f"{mcp_cfg_path.relative_to(ROOT)}: missing mcpServers.chronicle")
+            continue
+        chronicle = servers["chronicle"]
+        args = chronicle.get("args")
+        if not isinstance(args, list) or "${PLUGIN_ROOT}/mcp/launch.sh" not in args:
+            errors.append(
+                f"{mcp_cfg_path.relative_to(ROOT)}: expected '${{PLUGIN_ROOT}}/mcp/launch.sh' in args"
+            )
+        env = chronicle.get("env")
+        if isinstance(env, dict) and any(
+            isinstance(v, str) and "${HOME}" in v for v in env.values()
+        ):
+            errors.append(
+                f"{mcp_cfg_path.relative_to(ROOT)}: do not pass literal '${{HOME}}' in env; "
+                "Antigravity inherits the agent environment and treats undeclared ${VAR} as literal text"
+            )
+
+
 def main() -> int:
     if not SKILLS_DIR.is_dir():
         print(f"lint: no skills/ dir at {SKILLS_DIR}", file=sys.stderr)
@@ -187,6 +303,7 @@ def main() -> int:
     for skill_md in skill_mds:
         _check_frontmatter(skill_md, errors)
     _check_codex_mirror(errors)
+    _check_antigravity_manifests(errors)
     for target in _scan_targets():
         _check_stale_surface(target, errors)
 
