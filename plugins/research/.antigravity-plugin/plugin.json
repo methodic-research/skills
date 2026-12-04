@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "research",
+  "displayName": "Research",
+  "version": "0.1.0",
+  "description": "Research-workflow skills for Chronicle — synthesis, results evaluation, literature review, and paper authoring.",
+  "suggestedPrompts": [
+    "Run a synthesis pass on my experiment and propose what to try next.",
+    "Evaluate my experiment's results against their pre-registered hypotheses.",
+    "Draft a LaTeX paper from my experiment's record."
+  ],
+  "author": {
+    "name": "Methodic Labs",
+    "email": "support@methodiclabs.ai",
+    "url": "https://docs.methodiclabs.ai"
+  },
+  "homepage": "https://docs.methodiclabs.ai",
+  "repository": "https://github.com/methodic-research/skills",
+  "license": "Apache-2.0",
+  "keywords": [
+    "chronicle",
+    "research",
+    "workflows",
+    "synthesis",
+    "papers",
+    "methodic"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "chronicle": {
+      "command": "sh",
+      "args": [
+        "${PLUGIN_ROOT}/mcp/launch.sh"
+      ]
+    }
+  }
+}
