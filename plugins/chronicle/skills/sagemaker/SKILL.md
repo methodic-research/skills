@@ -67,8 +67,9 @@ continuously syncs to S3 (**Layer 1** — same-cloud, free, restored automatical
 on a spot interruption), and the manager *also* uploads the checkpoint to
 Chronicle, which keeps it in Cloudflare R2 (**Layer 2** — canonical, lets the run
 resume on a different cloud or account). No new library code — `CheckpointManager`
-already does both. The Layer-2 copy expires 180 days after upload unless it's
-preserved — see `chronicle-checkpoint-resume` (Retention).
+already does both. Chronicle keeps only the variation's newest Layer-2
+checkpoint (an older one goes a day after a newer one lands, every one after 180
+days) unless it's snapshotted — see `chronicle-checkpoint-resume` (Retention).
 
 ```python
 # train.py — entrypoint SageMaker runs
