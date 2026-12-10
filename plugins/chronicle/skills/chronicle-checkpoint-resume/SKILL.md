@@ -131,7 +131,8 @@ created with its starting point already resolved and recorded on the run
 `resume_from` that isn't a checkpoint/snapshot is a 400 `not_resumable`, an
 expired one 410, one still uploading 409. Resuming over a run that went `lost`
 fails it (`failed_lost`), so its worker is told to stop instead of training
-alongside the new run.
+alongside the new run. A pending or running run is left alone: runs of a
+variation can overlap (fan-out, a run queued behind a live one).
 
 - **Checking first**: `chronicle.variation(experiment_id, v).checkpoint()` (or
   `chronicle.variations.checkpoint(experiment_id, v)`) returns the variation's
@@ -174,6 +175,11 @@ starts from:
 - **Pinned** — a checkpoint something depended on before snapshots existed (an
   input link, a served endpoint, a published page) is never superseded; new
   dependencies need a snapshot.
+- **Held** — a checkpoint that an unfinished run is set to start from isn't
+  superseded until that run ends, so a run queued behind a live one can still
+  load its starting point after newer checkpoints land. The hold doesn't
+  extend one that was already superseded: a run started from it with
+  `resume_from` must load it before its 24 hours run out.
 - **Expired** — Chronicle deletes the bytes; the asset stays, with
   `state: "expired"`, `expired_at`, and its content hash (`sha256` — the SDK
   hashes each file as it uploads). Downloading or presigning it is a 410
