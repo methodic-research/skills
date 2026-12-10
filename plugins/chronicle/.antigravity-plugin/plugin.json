@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "chronicle",
   "displayName": "Chronicle",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "description": "Skills and MCP tools for working with Chronicle research experiments.",
   "suggestedPrompts": [
     "Survey prior work and propose a Chronicle experiment.",

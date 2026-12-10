@@ -58,14 +58,19 @@ worker, that is the provisioning path, not this skill.)
   the agent writes. Opaque to the skill. It should log its loss curve / metrics
   to the W&B run from step 2 (when W&B is available).
 - **`run`** (optional) — the run number. A freshly committed variation has a
-  pending **run 0** (created at commit); default to it. To re-execute a
-  variation whose run 0 is already terminal, `variations.resume` returns a fresh
-  run number.
+  pending **run 0** (created at commit); default to it. To run a variation
+  again, create its next run with MCP `chronicle.trigger_variation_run` (REST
+  `POST /v1/experiments/{id}/variations/{v}/resume`) and use the run number it
+  returns. That run **continues the variation**: it starts from the
+  variation's checkpoint (its newest), or at step 0 after a run that succeeded.
+  Pass `fresh: true` to start at step 0 anyway, or `resume_from: <asset_id>` to
+  start from a particular checkpoint or snapshot. See
+  `chronicle-checkpoint-resume` ("Where a run starts").
 
 ## Workflow
 
 ```python
-from methodic import Chronicle
+from methodic import Chronicle, ConflictError
 import os
 
 chronicle = Chronicle.from_env()  # CHRONICLE_SERVER_URL + CHRONICLE_API_KEY
@@ -80,8 +85,9 @@ plan = chronicle.operational_checks.suggest(
 for c in plan["checks"]:
     ...  # run it yourself, or hand the list to a sub-agent, before step 3
 
-# 1. Resolve the run to execute. A just-committed variation has a pending run 0.
-run_number = 0  # or: chronicle.variations.resume(experiment_id, variation).run
+# 1. Resolve the run to execute. A just-committed variation has a pending run 0;
+#    to run it again, use the run number chronicle.trigger_variation_run returns.
+run_number = 0
 
 # 2. (If W&B is available) start the W&B run BEFORE Chronicle's run-start so we
 #    can link it. `wandb` reads WANDB_API_KEY from the env. Use the experiment's
@@ -109,17 +115,40 @@ if os.environ.get("WANDB_API_KEY"):
 run = chronicle.run(experiment_id, variation, run_number)
 run.start(**wandb_link)
 
+# 3b. Where it starts: a run created by trigger_variation_run carries its
+#     starting checkpoint. If there is one, load it before training
+#     (chronicle-checkpoint-resume) or fail the run; never quietly train from
+#     step 0 when you were given one.
+start_from = run.resume_point()  # None → step 0
+
+class RunFinished(Exception):
+    """Chronicle says this run already finished (409 run_terminal)."""
+
+def heartbeat() -> None:
+    try:
+        run.heartbeat()
+    except ConflictError as e:
+        if "run_terminal" in e.message:  # finished, or replaced while lost
+            raise RunFinished(e.message) from e
+        raise
+
 # 4. *** THE CALLER'S OWN TRAINING RUNS HERE *** — opaque to this skill.
 #    Log loss curves / metrics to `wb` as it trains; for long runs call
-#    `run.heartbeat()` periodically so Chronicle doesn't mark it `lost`.
+#    `heartbeat()` periodically so Chronicle doesn't mark it `lost`.
 try:
     # ...the caller's training executes, e.g. each step:
-    #     wb.log({"loss": loss, "step": step}); run.heartbeat()  # when wb/long
+    #     wb.log({"loss": loss, "step": step}); heartbeat()  # when wb/long
     if wb is not None:
         wb.finish()
     run.succeed()
     print(f"Ran variation {variation} run {run_number}: succeeded"
           + (f" (W&B {wb.url})" if wb is not None else " (no W&B)"))
+except RunFinished:
+    # Stop training. Chronicle already finished this run (or replaced it
+    # while it was lost), so there's nothing to mark and nothing to report.
+    if wb is not None:
+        wb.finish(exit_code=1)
+    raise
 except Exception as e:
     if wb is not None:
         wb.finish(exit_code=1)
@@ -162,8 +191,16 @@ Tell the user, per variation run:
   variation. Commit it (`chronicle-author-variation`) first; surface the
   Chronicle error verbatim.
 - **`run.start` rejected** — the caller lacks `Trigger`/`Write`, or the run is
-  already terminal. For a re-run use `variations.resume` to get a fresh run
-  number rather than re-starting a terminal run.
+  already terminal (409 `run_terminal`). For a re-run, create the next run with
+  `chronicle.trigger_variation_run` rather than re-starting a terminal run.
+- **409 `run_terminal` on a heartbeat** — the run already finished, or it went
+  `lost` and the variation was resumed over it (that fails it as
+  `failed_lost`). Stop training, and don't `fail` or report it; if it was
+  replaced, the newer run owns the variation's checkpoint. New checkpoint
+  uploads for the run get the same 409.
+- **Expected to continue but started at step 0** — `run.resume_point()` is
+  `None` after a run that succeeded (a rerun), or when the run was created with
+  `fresh`. Pass `resume_from` to continue a succeeded variation.
 - **Training raised** — always reach `run.fail(reason=...)` (and
   `wb.finish(exit_code=1)`) in the `except` so the run reaches a terminal state
   promptly instead of timing out as `lost`; then re-raise.
@@ -179,7 +216,7 @@ Tell the user, per variation run:
 
 ## Requires
 
-- `pip install methodic-research` (≥ the `runs.start` W&B-link release)
+- `pip install methodic-research` (`methodic` ≥ 0.56 for `run.resume_point`)
 - `CHRONICLE_API_KEY` exported (or `methodic auth login` already done)
 - `WANDB_API_KEY` exported **only if** linking W&B (optional)
 - No `git` — this skill records a run via the API; the training is yours to run.
